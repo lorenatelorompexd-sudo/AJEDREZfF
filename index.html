@@ -1,0 +1,357 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Chess } from 'chess.js';
+import { 
+  RotateCcw, 
+  Settings, 
+  Trophy, 
+  User, 
+  Cpu, 
+  History as HistoryIcon,
+  ChevronLeft,
+  Phone
+} from 'lucide-react';
+
+// --- Assets & Constants ---
+const PIECES = {
+  w: {
+    p: 'https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg',
+    n: 'https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg',
+    b: 'https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg',
+    r: 'https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg',
+    q: 'https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg',
+    k: 'https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg',
+  },
+  b: {
+    p: 'https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg',
+    n: 'https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg',
+    b: 'https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg',
+    r: 'https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg',
+    q: 'https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg',
+    k: 'https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg',
+  }
+};
+
+const App = () => {
+  const [game, setGame] = useState(new Chess());
+  const [moveHistory, setMoveHistory] = useState([]);
+  const [selectedSquare, setSelectedSquare] = useState(null);
+  const [validMoves, setValidMoves] = useState([]);
+  const [difficulty, setDifficulty] = useState('Lorena');
+  const [isAiThinking, setIsAiThinking] = useState(false);
+  const [status, setStatus] = useState('Tu turno (Blancas)');
+  const [winner, setWinner] = useState(null); // 'w', 'b', o 'draw'
+
+  const makeMove = useCallback((move) => {
+    try {
+      const result = game.move(move);
+      if (result) {
+        setGame(new Chess(game.fen()));
+        setMoveHistory(prev => [...prev, result.san]);
+        setSelectedSquare(null);
+        setValidMoves([]);
+        return true;
+      }
+    } catch (e) {
+      return false;
+    }
+    return false;
+  }, [game]);
+
+  const onSquareClick = (square) => {
+    if (winner || isAiThinking) return;
+
+    if (selectedSquare && validMoves.includes(square)) {
+      handleMove(selectedSquare, square);
+      return;
+    }
+
+    const piece = game.get(square);
+    if (piece && piece.color === 'w') {
+      setSelectedSquare(square);
+      const moves = game.moves({ square, verbose: true }).map(m => m.to);
+      setValidMoves(moves);
+    } else {
+      setSelectedSquare(null);
+      setValidMoves([]);
+    }
+  };
+
+  const handleMove = (from, to) => {
+    if (game.turn() !== 'w') return;
+
+    const success = makeMove({ from, to, promotion: 'q' });
+    if (success) {
+      if (game.isGameOver()) {
+        checkGameOver();
+      } else {
+        setIsAiThinking(true);
+        setStatus('Lorena está pensando...');
+        setTimeout(aiMove, 600);
+      }
+    }
+  };
+
+  const aiMove = () => {
+    const moves = game.moves();
+    if (moves.length === 0) {
+      checkGameOver();
+      return;
+    }
+
+    let move;
+    if (difficulty === 'Remi') {
+      move = moves[Math.floor(Math.random() * moves.length)];
+    } else {
+      const verboseMoves = game.moves({ verbose: true });
+      const captures = verboseMoves.filter(m => m.captured);
+      const checks = verboseMoves.filter(m => {
+        const testGame = new Chess(game.fen());
+        testGame.move(m);
+        return testGame.inCheck() || testGame.isCheckmate();
+      });
+      
+      if (checks.length > 0) {
+        move = checks[Math.floor(Math.random() * checks.length)].san;
+      } else if (captures.length > 0) {
+        move = captures[Math.floor(Math.random() * captures.length)].san;
+      } else {
+        move = moves[Math.floor(Math.random() * moves.length)];
+      }
+    }
+
+    makeMove(move);
+    setIsAiThinking(false);
+    setStatus(game.isGameOver() ? 'Fin del juego' : 'Tu turno (Blancas)');
+    checkGameOver();
+  };
+
+  const checkGameOver = () => {
+    if (game.isCheckmate()) {
+      const winnerColor = game.turn() === 'w' ? 'b' : 'w';
+      setWinner(winnerColor);
+      setStatus(winnerColor === 'w' ? '¡Victoria Blanca!' : '¡Victoria Negra!');
+    } else if (game.isDraw()) {
+      setWinner('draw');
+      setStatus('Empate');
+    }
+  };
+
+  const resetGame = () => {
+    setGame(new Chess());
+    setMoveHistory([]);
+    setSelectedSquare(null);
+    setValidMoves([]);
+    setStatus('Tu turno (Blancas)');
+    setWinner(null);
+    setIsAiThinking(false);
+  };
+
+  const undoMove = () => {
+    if (isAiThinking) return;
+    game.undo();
+    game.undo();
+    setGame(new Chess(game.fen()));
+    setMoveHistory(prev => prev.slice(0, -2));
+    setSelectedSquare(null);
+    setValidMoves([]);
+    setWinner(null);
+    setStatus('Tu turno (Blancas)');
+  };
+
+  const renderBoard = () => {
+    const squares = [];
+    const rows = ['8', '7', '6', '5', '4', '3', '2', '1'];
+    const cols = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+    rows.forEach((row, rowIndex) => {
+      cols.forEach((col, colIndex) => {
+        const square = `${col}${row}`;
+        const piece = game.get(square);
+        const isDark = (rowIndex + colIndex) % 2 === 1;
+        const isSelected = selectedSquare === square;
+        const isValidTarget = validMoves.includes(square);
+        const isCheck = piece && piece.type === 'k' && piece.color === game.turn() && game.inCheck();
+
+        squares.push(
+          <div
+            key={square}
+            onClick={() => onSquareClick(square)}
+            className={`
+              relative w-full aspect-square flex items-center justify-center cursor-pointer transition-all duration-200
+              ${isDark ? 'bg-[#769656]' : 'bg-[#eeeed2]'}
+              ${isSelected ? 'bg-yellow-200 ring-4 ring-yellow-400 z-10 scale-95' : ''}
+              ${isCheck ? 'bg-red-400 animate-pulse' : ''}
+            `}
+          >
+            {isValidTarget && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+                {piece ? (
+                  <div className="w-11/12 h-11/12 border-[6px] border-black/10 rounded-full" />
+                ) : (
+                  <div className="w-4 h-4 bg-black/15 rounded-full" />
+                )}
+              </div>
+            )}
+
+            {piece && (
+              <img
+                src={PIECES[piece.color][piece.type]}
+                alt={`${piece.color}${piece.type}`}
+                className={`w-4/5 h-4/5 select-none transition-transform z-10 ${isSelected ? 'scale-110 drop-shadow-lg' : 'hover:scale-105'}`}
+                draggable="false"
+              />
+            )}
+          </div>
+        );
+      });
+    });
+
+    return squares;
+  };
+
+  return (
+    <div className="min-h-screen bg-neutral-900 text-white font-sans flex flex-col items-center p-4 md:p-8">
+      <div className="w-full max-w-5xl flex justify-between items-center mb-6">
+        <div className="flex items-center gap-3">
+          <div className="bg-emerald-600 p-2 rounded-lg shadow-lg">
+            <Trophy size={24} />
+          </div>
+          <div>
+            <h1 className="text-2xl font-black tracking-tighter italic">FLOW_BXNDO</h1>
+            <p className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Arena de Ajedrez</p>
+          </div>
+        </div>
+        
+        <div className="flex gap-2">
+          <button 
+            onClick={resetGame}
+            className="p-2 bg-neutral-800 hover:bg-neutral-700 rounded-lg border border-neutral-700 shadow-lg"
+          >
+            <RotateCcw size={20} />
+          </button>
+        </div>
+      </div>
+
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-7 flex flex-col gap-4">
+          <div className="flex items-center justify-between bg-neutral-800 p-3 rounded-xl border border-neutral-700">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-indigo-500 rounded-lg flex items-center justify-center">
+                <Cpu size={24} />
+              </div>
+              <span className="font-bold text-sm">Lorena (IA - {difficulty})</span>
+            </div>
+            {isAiThinking && <div className="w-2 h-2 bg-indigo-400 rounded-full animate-ping" />}
+          </div>
+
+          <div className="relative aspect-square w-full shadow-2xl rounded-lg overflow-hidden border-[8px] border-[#312e2b]">
+            <div className="grid grid-cols-8 w-full h-full select-none">
+              {renderBoard()}
+            </div>
+            
+            {winner && (
+              <div className="absolute inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-6 z-50 animate-in fade-in duration-500">
+                <div className="bg-neutral-800 p-8 rounded-3xl border border-neutral-700 shadow-2xl max-w-md w-full text-center">
+                  <Trophy size={60} className={`mx-auto mb-4 ${winner === 'w' ? 'text-yellow-400' : 'text-neutral-500'}`} />
+                  <h2 className="text-3xl font-black mb-4 uppercase tracking-tighter italic">
+                    {winner === 'w' ? '¡Has Ganado!' : winner === 'draw' ? 'Empate' : 'Derrota'}
+                  </h2>
+                  
+                  {/* El mensaje especial solo para blancas */}
+                  {winner === 'w' && (
+                    <div className="bg-emerald-600/20 border border-emerald-500/50 rounded-2xl p-6 mb-6 animate-pulse">
+                      <p className="text-emerald-400 font-bold mb-2">¡FELICIDADES!</p>
+                      <p className="text-lg font-medium leading-relaxed">
+                        Te ganaste MI número: <br/>
+                        <span className="text-2xl font-black block mt-2 tracking-widest bg-emerald-500 text-neutral-900 rounded-lg py-1 px-3 inline-block">
+                          809-874-0661
+                        </span>
+                      </p>
+                    </div>
+                  )}
+
+                  <button 
+                    onClick={resetGame}
+                    className="w-full py-4 bg-white text-black hover:bg-neutral-200 rounded-xl font-black uppercase tracking-widest transition-all"
+                  >
+                    Jugar otra vez
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between bg-neutral-800 p-3 rounded-xl border border-neutral-700">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center shadow-lg">
+                <User size={24} className="text-neutral-900" />
+              </div>
+              <span className="font-bold text-sm">Tú (Blancas)</span>
+            </div>
+            <div className={`px-4 py-1.5 rounded-full text-xs font-bold border ${winner === 'w' ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' : 'bg-neutral-900 border-neutral-700'}`}>
+              {status}
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 flex flex-col gap-6">
+          <div className="bg-neutral-800 p-5 rounded-2xl border border-neutral-700">
+            <h3 className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 mb-4">Nivel de la IA</h3>
+            <div className="flex gap-2">
+              {['Remi', 'Lorena'].map(lvl => (
+                <button 
+                  key={lvl}
+                  onClick={() => setDifficulty(lvl)}
+                  className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all border ${difficulty === lvl ? 'bg-indigo-600 border-indigo-400' : 'bg-neutral-900 border-neutral-700'}`}
+                >
+                  {lvl === 'Remi' ? 'Fácil (Remi)' : 'Experto (Lorena)'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 bg-neutral-800 rounded-2xl border border-neutral-700 flex flex-col overflow-hidden min-h-[300px]">
+            <div className="p-4 border-b border-neutral-700 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <HistoryIcon size={18} className="text-emerald-500" />
+                <h3 className="text-xs font-bold uppercase tracking-widest">Historial</h3>
+              </div>
+            </div>
+            <div className="flex-1 p-4 overflow-y-auto max-h-[400px]">
+              <div className="grid grid-cols-2 gap-2">
+                {moveHistory.map((move, i) => (
+                  <div key={i} className="flex gap-2 items-center text-sm">
+                    {i % 2 === 0 && <span className="text-neutral-600 font-mono text-xs">{Math.floor(i/2) + 1}.</span>}
+                    <span className={`px-3 py-1.5 rounded-lg border flex-1 text-center font-bold ${i % 2 === 0 ? 'bg-neutral-900 border-neutral-700' : 'bg-indigo-900/20 border-indigo-500/30 text-indigo-200'}`}>
+                      {move}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            
+            <div className="p-4 bg-neutral-900/50 border-t border-neutral-700 flex gap-2">
+              <button 
+                onClick={undoMove}
+                disabled={moveHistory.length < 1 || isAiThinking || !!winner}
+                className="flex-1 flex items-center justify-center gap-2 py-3 bg-neutral-800 hover:bg-neutral-700 disabled:opacity-20 rounded-xl font-bold text-xs border border-neutral-700 transition-all"
+              >
+                <ChevronLeft size={16} /> Deshacer
+              </button>
+            </div>
+          </div>
+          
+          <div className="bg-emerald-600/10 border border-emerald-500/20 p-4 rounded-2xl flex items-start gap-3">
+            <Phone size={18} className="text-emerald-500 mt-0.5" />
+            <p className="text-[11px] text-neutral-300 leading-relaxed">
+              <span className="text-emerald-400 font-bold block mb-1 uppercase tracking-tighter">Reto Especial</span>
+              Vence a Lorena o Remi para desbloquear el contacto secreto de FLOW_BXNDO.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default App;
